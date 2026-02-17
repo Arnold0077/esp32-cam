@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ESP32-CAM Stream</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #000;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            font-family: Arial, sans-serif;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 800px;
+            background: #1a1a1a;
+        }
+
+        .stream-wrapper {
+            position: relative;
+            width: 100%;
+            background: #000;
+        }
+
+        img {
+            width: 100%;
+            height: auto;
+            display: block;
+        }
+
+        .status {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            background: rgba(0,0,0,0.7);
+            color: #0f0;
+            padding: 5px 10px;
+            border-radius: 5px;
+            font-size: 12px;
+            z-index: 10;
+        }
+
+        .status.offline {
+            color: #f00;
+        }
+
+        .loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: white;
+            text-align: center;
+        }
+
+        .spinner {
+            border: 3px solid rgba(255,255,255,0.1);
+            border-top: 3px solid #fff;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 10px;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .error {
+            display: none;
+            padding: 20px;
+            text-align: center;
+            color: #f44;
+        }
+
+        .controls {
+            padding: 10px;
+            background: #2a2a2a;
+            text-align: center;
+        }
+
+        button {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+            font-size: 14px;
+        }
+
+        button:hover {
+            background: #764ba2;
+        }
+
+        .info {
+            padding: 10px;
+            background: #333;
+            color: #888;
+            font-size: 11px;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="stream-wrapper" id="streamWrapper">
+            <div class="status" id="status">🔴 Conectando...</div>
+            
+            <div class="loading" id="loading">
+                <div class="spinner"></div>
+                <p>Conectando con ESP32-CAM...</p>
+            </div>
+
+            <img id="stream" style="display:none;" alt="ESP32-CAM Stream">
+
+            <div class="error" id="error">
+                <h3>📡 No se puede conectar</h3>
+                <p>Verifica que el ESP32-CAM esté encendido</p>
+                <p id="streamUrl"></p>
+                <button onclick="retry()">Reintentar</button>
+            </div>
+        </div>
+
+        <div class="controls">
+            <button onclick="retry()">🔄 Actualizar</button>
+            <button onclick="toggleFullscreen()">⛶ Pantalla Completa</button>
+        </div>
+
+        <div class="info">
+            <span id="resolution">Esperando imagen...</span> | 
+            <span id="fps">0 FPS</span>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // CONFIGURACIÓN - CAMBIAR ESTA IP
+        // ==========================================
+        const ESP32_IP = '10.40.172.61'; // ⚠️ CAMBIAR POR TU IP
+        // ==========================================
+
+        const STREAM_URL = `http://${ESP32_IP}:81/stream`;
+        let frameCount = 0;
+        let lastFpsCheck = Date.now();
+
+        function initStream() {
+            const streamImg = document.getElementById('stream');
+            const loading = document.getElementById('loading');
+            const error = document.getElementById('error');
+            const status = document.getElementById('status');
+
+            // Reset
+            streamImg.style.display = 'none';
+            loading.style.display = 'block';
+            error.style.display = 'none';
+            status.textContent = '🟡 Conectando...';
+            status.classList.remove('offline');
+
+            // Agregar timestamp para evitar caché
+            streamImg.src = STREAM_URL + '?t=' + Date.now();
+
+            streamImg.onerror = function() {
+                loading.style.display = 'none';
+                error.style.display = 'block';
+                status.textContent = '🔴 Desconectado';
+                status.classList.add('offline');
+                document.getElementById('streamUrl').textContent = STREAM_URL;
+            };
+
+            streamImg.onload = function() {
+                loading.style.display = 'none';
+                streamImg.style.display = 'block';
+                status.textContent = '🟢 En Vivo';
+                
+                // Detectar resolución
+                const width = streamImg.naturalWidth;
+                const height = streamImg.naturalHeight;
+                document.getElementById('resolution').textContent = 
+                    `${width}x${height}`;
+                
+                // Iniciar contador FPS
+                setInterval(updateFPS, 1000);
+            };
+
+            // Contar frames
+            streamImg.addEventListener('load', function() {
+                frameCount++;
+            });
+        }
+
+        function updateFPS() {
+            const now = Date.now();
+            const elapsed = (now - lastFpsCheck) / 1000;
+            const fps = Math.round(frameCount / elapsed);
+            document.getElementById('fps').textContent = fps + ' FPS';
+            frameCount = 0;
+            lastFpsCheck = now;
+        }
+
+        function retry() {
+            initStream();
+        }
+
+        function toggleFullscreen() {
+            const img = document.getElementById('stream');
+            if (img.requestFullscreen) {
+                img.requestFullscreen();
+            } else if (img.webkitRequestFullscreen) {
+                img.webkitRequestFullscreen();
+            }
+        }
+
+        // Auto-iniciar al cargar
+        window.onload = function() {
+            initStream();
+        };
+
+        // Reconectar automáticamente si se pierde
+        setInterval(function() {
+            const img = document.getElementById('stream');
+            if (img.style.display === 'none') {
+                retry();
+            }
+        }, 5000);
+    </script>
+</body>
+</html>
